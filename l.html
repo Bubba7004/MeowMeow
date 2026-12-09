@@ -848,22 +848,58 @@ const FCM_VAPID_KEY = 'BI6-4W3E2RWeXy5y2JtsmBzd_JMtW5D-KwsIBzLiuIxpOJqh5KIfC1x26
 
 // While you are testing, this shows a small message on screen about how push setup went
 // (handy on a phone, where you can't see the console). Set it to false once push works.
-const PUSH_DEBUG_TOASTS = false;
+const PUSH_DEBUG_TOASTS = true;
 function pushDebug(msg) {
   console.log('[push]', msg);
   if (PUSH_DEBUG_TOASTS) showToast('Push: ' + msg);
 }
 
+const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+let nativeListenersAdded = false;
+
 async function setupPush() {
   try {
     if (!currentUser) return;
+
+    /* ---------- Native Android app (Capacitor) ---------- */
+    if (IS_NATIVE) {
+      const PN = window.Capacitor.Plugins.PushNotifications;
+      if (!PN) { pushDebug('native push plugin missing.'); return; }
+
+      let perm = await PN.checkPermissions();
+      if (perm.receive !== 'granted') perm = await PN.requestPermissions(); // Android 13+ prompt
+      if (perm.receive !== 'granted') { pushDebug('notifications denied in Android settings.'); return; }
+
+      // Channel must exist before a push arrives (Android 8+). Worker uses channel_id "messages".
+      try {
+        await PN.createChannel({
+          id: 'messages', name: 'Messages', description: 'New messages and calls',
+          importance: 5, visibility: 1, vibration: true
+        });
+      } catch (e) {}
+
+      if (!nativeListenersAdded) {
+        nativeListenersAdded = true;
+        PN.addListener('registration', async (t) => {
+          localStorage.setItem('nativeFcmToken', t.value);
+          if (currentUser) {
+            await set(ref(db, `fcmTokens/${currentUser.uid}/${t.value}`),
+                      { updatedAt: Date.now(), native: true });
+            pushDebug('native device registered.');
+          }
+        });
+        PN.addListener('registrationError', (e) => pushDebug('registration error: ' + JSON.stringify(e)));
+        // Tapping a notification just opens the app; add routing here if you want.
+        PN.addListener('pushNotificationActionPerformed', () => {});
+      }
+      await PN.register();
+      return;
+    }
+
+    /* ---------- Regular website / PWA (unchanged from before) ---------- */
     if (!('Notification' in window)) { pushDebug('this browser has no notification support.'); return; }
     if (Notification.permission !== 'granted') { pushDebug('notifications are not allowed yet (tap the 🔔 button).'); return; }
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) { pushDebug('this browser has no push support.'); return; }
-    if (!FCM_VAPID_KEY || FCM_VAPID_KEY.startsWith('PASTE_')) {
-      pushDebug('VAPID key is not set in l.html.');
-      return;
-    }
     const reg = await navigator.serviceWorker.ready;
     const token = await getToken(getMessaging(app), { vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: reg });
     if (!token) { pushDebug('no token was returned.'); return; }
@@ -877,7 +913,13 @@ async function setupPush() {
 
 async function removePushToken() {
   try {
-    if (!currentUser || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (!currentUser) return;
+    if (IS_NATIVE) {
+      const token = localStorage.getItem('nativeFcmToken');
+      if (token) await remove(ref(db, `fcmTokens/${currentUser.uid}/${token}`));
+      return;
+    }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
     const messaging = getMessaging(app);
     const reg = await navigator.serviceWorker.ready;
     const token = await getToken(messaging, { vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: reg });
@@ -1108,6 +1150,7 @@ function playPing() {
 }
 
 $('notif-btn').onclick = async () => {
+  if (IS_NATIVE) { await setupPush(); showToast('Notifications enabled!'); return; }
   if (!('Notification' in window)) { showToast('Notifications are not supported in this browser.'); return; }
   const perm = await Notification.requestPermission();
   showToast(perm === 'granted' ? 'Notifications enabled!' : 'Notifications are blocked for this site.');
@@ -1233,7 +1276,9 @@ async function enterApp(user, profile) {
   listenCallHistory();
   loadIceServers();
 
-  if ('Notification' in window && Notification.permission === 'default') {
+  if (IS_NATIVE) {
+    setupPush();
+  } else if ('Notification' in window && Notification.permission === 'default') {
     Notification.requestPermission().then((p) => { if (p === 'granted') setupPush(); }).catch(() => {});
   } else {
     setupPush();
