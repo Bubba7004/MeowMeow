@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+\<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -162,8 +162,7 @@ main{position:relative;z-index:1;max-width:1400px;margin:0 auto;padding:10px 24p
   <button class="btn" id="rand" title="Play a random game">🎲 Random</button>
   <button class="btn ico" id="rainbtn" aria-pressed="true" title="Rain on / off" aria-label="Toggle rain">🌧</button>
   <button class="btn tog" id="iconbtn" aria-pressed="false" title="Show game icons — off by default because loading many images can make the page laggy">🖼 Icons</button>
-  <button class="btn" id="proxybtn" title="Open Proxy">🌐 Proxy</button>
-  <button class="btn" id="info" title="Sources & duplicate filter">Sources</button>
+  <button class="btn" id="proxybtn" title="Open Proxy">🌐 Pr0xy</button>
 </div></header>
 
 <section class="hero"><div class="hero-bg"></div><div class="hero-c">
@@ -186,12 +185,10 @@ main{position:relative;z-index:1;max-width:1400px;margin:0 auto;padding:10px 24p
   <iframe id="frame" allow="fullscreen; autoplay; gamepad; clipboard-write" allowfullscreen sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-pointer-lock allow-downloads allow-modals"></iframe>
 </div>
 
-<div class="modal" id="modal"><div class="sheet">
-  <h3>Sources</h3>
-  <p id="sumline"></p>
-  <div id="srcs"></div>
-  <p style="margin-top:14px">Duplicates are matched by title (ignoring case, punctuation, “unblocked”, brackets) and by game URL. When two hubs list the same game, Stormfall keeps one card and tags it with every hub it came from.</p>
-  <div class="row"><button class="btn" id="reload">↻ Reload sources</button><button class="btn primary" id="mclose">Close</button></div>
+<div class="modal" id="modal" role="dialog" aria-labelledby="ann-title"><div class="sheet">
+  <h3 id="ann-title">Announcement</h3>
+  <p id="ann-msg" style="color:var(--text);font-size:15.5px;margin-top:12px">12/10/26 We have added the Stormfall pr0xy, and uhh, yeah, enjoy.</p>
+  <div class="row"><button class="btn primary" id="mclose">Got it</button></div>
 </div></div>
 
 <script>
@@ -440,15 +437,15 @@ function merge(buckets){
 
 async function loadAll(){
   $('#grid').innerHTML='<div class="empty">Gathering the storm… loading game lists</div>';
-  STATS.sources=SOURCES.map(s=>({id:s.id,label:s.label,status:'wait',count:0}));renderSources();
+  STATS.sources=SOURCES.map(s=>({id:s.id,label:s.label,status:'wait',count:0}));
   const buckets=await Promise.all(SOURCES.map(async(src,i)=>{
     const st=STATS.sources[i];
-    try{const list=await loadSource(src,st);st.status='ok';st.count=list.length;renderSources();return{src,list}}
-    catch(e){st.status='bad';st.err=String(e&&e.message||e);renderSources();return{src,list:[]}}
+    try{const list=await loadSource(src,st);st.status='ok';st.count=list.length;return{src,list}}
+    catch(e){st.status='bad';st.err=String(e&&e.message||e);return{src,list:[]}}
   }));
   const m=merge(buckets);ALL=m.list;STATS.raw=m.raw;STATS.dupes=m.dupes;
   if(ICONS_ON)await ensureCovers();
-  buildFilters();render(true);renderSources();
+  buildFilters();render(true);
 }
 
 /* ---------- UI ---------- */
@@ -564,7 +561,7 @@ new IntersectionObserver(es=>{if(es[0].isIntersecting&&state.shown<VIS.length)re
 $('#q').oninput=e=>{state.q=e.target.value;render(true)};
 $('#sort').onchange=e=>{state.sort=e.target.value;render(true)};
 const ib=$('#iconbtn');ib.setAttribute('aria-pressed',ICONS_ON);
-ib.onclick=async()=>{ICONS_ON=!ICONS_ON;store.set('sf:icons',ICONS_ON);ib.setAttribute('aria-pressed',ICONS_ON);if(ICONS_ON)await ensureCovers();iq.length=0;render(true);renderSources()};
+ib.onclick=async()=>{ICONS_ON=!ICONS_ON;store.set('sf:icons',ICONS_ON);ib.setAttribute('aria-pressed',ICONS_ON);if(ICONS_ON)await ensureCovers();iq.length=0;render(true)};
 $('#rand').onclick=()=>{const l=VIS.length?VIS:ALL;if(l.length)openGame(l[Math.floor(Math.random()*l.length)])};
 
 /* give a fetched game page the right base URL: keep the game's own <base href> (made absolute), otherwise use the file's folder */
@@ -629,30 +626,22 @@ $('#proxybtn').onclick=()=>{
 };
 addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#modal').classList.contains('open'))$('#modal').classList.remove('open');else if($('#viewer').classList.contains('open')&&!document.fullscreenElement)closeGame()}});
 
-/* ---------- sources dialog ---------- */
-function renderSources(){
-  const w=$('#srcs');w.innerHTML='';
-  STATS.sources.forEach(s=>{
-    const d=document.createElement('div');d.className='srow';
-    const h=document.createElement('div');h.className='h';
-    const a=document.createElement('span');a.textContent=s.label;
-    const b=document.createElement('span');b.className=s.status;b.textContent=s.status==='ok'?s.count.toLocaleString()+' games':s.status==='wait'?'loading…':'failed';
-    h.append(a,b);d.append(h);
-    const note=[s.status==='bad'?s.err:'',s.note,s.from?'via '+s.from:''].filter(Boolean).join(' · ');
-    if(note){const sm=document.createElement('small');sm.textContent=note;d.append(sm)}
-    w.append(d);
-  });
-  const hd=document.createElement('div');hd.className='srow';
-  const hh=document.createElement('div');hh.className='h';hh.textContent='Hosts in use';hd.append(hh);
-  const sm=document.createElement('small');
-  sm.textContent='Game files: '+BASES.html[0]+'  ·  Covers: '+(ICONS_ON?BASES.cover[0]:'icons are off')+(ICONS_ON?'  ·  Mintlow icons are read from each game page':'');
-  hd.append(sm);w.append(hd);
-  $('#sumline').textContent=STATS.raw?STATS.raw.toLocaleString()+' listings read → '+ALL.length.toLocaleString()+' unique games ('+STATS.dupes.toLocaleString()+' duplicates removed).':'Loading game lists from each hub…';
-}
-$('#info').onclick=()=>$('#modal').classList.add('open');
-$('#mclose').onclick=()=>$('#modal').classList.remove('open');
-$('#modal').onclick=e=>{if(e.target.id==='modal')$('#modal').classList.remove('open')};
-$('#reload').onclick=()=>{$('#modal').classList.remove('open');loadAll()};
+/* ---------- announcement dialog (shown once per announcement) ---------- */
+(function(){
+  const ANN_ID='12/10/26-proxy';
+  const SEEN_KEY='sf:seen_announcement';
+  const modal=$('#modal');
+  function dismissAnnouncement(){
+    modal.classList.remove('open');
+    store.set(SEEN_KEY,ANN_ID);
+  }
+  $('#mclose').onclick=dismissAnnouncement;
+  modal.onclick=e=>{if(e.target.id==='modal')dismissAnnouncement()};
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))dismissAnnouncement()},true);
+  if(store.get(SEEN_KEY,null)!==ANN_ID){
+    modal.classList.add('open');
+  }
+})();
 
 /* ---------- rain: three depth layers, gentle wind, rare soft lightning; pauses when hidden / in a game ---------- */
 (function(){
