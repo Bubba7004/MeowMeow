@@ -162,6 +162,7 @@ main{position:relative;z-index:1;max-width:1400px;margin:0 auto;padding:10px 24p
   <button class="btn" id="rand" title="Play a random game">🎲 Random</button>
   <button class="btn ico" id="rainbtn" aria-pressed="true" title="Rain on / off" aria-label="Toggle rain">🌧</button>
   <button class="btn tog" id="iconbtn" aria-pressed="false" title="Show game icons — off by default because loading many images can make the page laggy">🖼 Icons</button>
+  <button class="btn" id="proxybtn" title="Open Proxy">🌐 Proxy</button>
   <button class="btn" id="info" title="Sources & duplicate filter">Sources</button>
 </div></header>
 
@@ -200,16 +201,13 @@ main{position:relative;z-index:1;max-width:1400px;margin:0 auto;padding:10px 24p
    ============================================================ */
 const GN_ZONES='https://cdn.jsdelivr.net/gh/freebuisness/assets@latest/zones.json';
 /* candidate hosts for the {COVER_URL} / {HTML_URL} placeholders in zones.json (probed at startup, first working wins) */
-const DAKNUX_ZONES=['https://cdn.jsdelivr.net/gh/daknux/assets@latest/zones.json','https://cdn.jsdelivr.net/gh/daknux/assets@master/zones.json','https://cdn.jsdelivr.net/gh/daknux/assets/zones.json'];
-/* DAKNUX only ever uses its own repos (taken from its own script) */
-const DAKNUX_BASES={cover:['https://cdn.jsdelivr.net/gh/daknux/covers@main'],html:['https://cdn.jsdelivr.net/gh/daknux/html@main']};
 const BASES={
   cover:['https://cdn.jsdelivr.net/gh/gn-math/covers@main','https://cdn.jsdelivr.net/gh/freebuisness/covers@main','https://cdn.jsdelivr.net/gh/freebuisness/covers@latest','https://cdn.jsdelivr.net/gh/freebuisness/assets@latest/covers'],
   html:['https://cdn.jsdelivr.net/gh/freebuisness/html@main','https://cdn.jsdelivr.net/gh/freebuisness/html@latest','https://cdn.jsdelivr.net/gh/freebuisness/assets@latest/html','https://cdn.jsdelivr.net/gh/gn-math/html@main']
 };
 const SOURCES=[
-  {id:'gn',      label:'GN Math',       color:'#5aa8ff', type:'zones', json:[GN_ZONES], bases:BASES},
-  {id:'daknux',  label:'DAKNUX',        color:'#bf7bff', type:'zones', json:DAKNUX_ZONES, bases:DAKNUX_BASES, entry:'https://cdn.jsdelivr.net/gh/daknux/egg-shell@main/scrooge.js', discover:true},
+  {id:'gn',      label:'GN Math',       color:'#5aa8ff', type:'zones', json:[GN_ZONES]},
+  {id:'daknux',  label:'DAKNUX',        color:'#bf7bff', type:'zones', json:[GN_ZONES], entry:'https://cdn.jsdelivr.net/gh/daknux/egg-shell@main/scrooge.js', discover:true},
   {id:'mintlow', label:"Mintlow's Hub", color:'#6363ff', type:'files', json:['https://cdn.jsdelivr.net/gh/Bubba7004/MeowMeow@latest/games.js'],
    fileBase:'https://cdn.jsdelivr.net/gh/bubbls/ugs-singlefile/UGS-Files/'}
 ];
@@ -298,16 +296,15 @@ function prettify(raw){
 const NAME_K=['name','title','gamename','game'], URL_K=['url','link','href','src','path','file','gameurl','play','embed','iframe','location'],
       IMG_K=['cover','image','img','thumb','thumbnail','icon','poster','logo'];
 const pick=(o,keys)=>{for(const k of Object.keys(o)){if(keys.includes(k.toLowerCase().replace(/[_\-\s]/g,''))&&typeof o[k]==='string'&&o[k].trim())return o[k].trim()}return''};
-const basesOf=src=>(src&&src.bases)||BASES;
-function fill(u,src){if(!u)return'';const B=basesOf(src);return u.replace(/\{COVER_URL\}/g,B.cover[0]).replace(/\{HTML_URL\}/g,B.html[0])}
+function fill(u,src){if(!u)return'';return u.replace(/\{COVER_URL\}/g,BASES.cover[0]).replace(/\{HTML_URL\}/g,BASES.html[0])}
 function absolute(u,base){try{return new URL(u,base).href}catch(e){return u}}
 function toEntry(o,src,base){
   const name=pick(o,NAME_K),rawUrl=pick(o,URL_K);let url=fill(rawUrl,src);if(!name||!url||/discord\.(gg|com)\//i.test(url)||/^\[!\]/.test(name))return null;
   const rawCover=pick(o,IMG_K),coverRaw=/\{COVER_URL\}/.test(rawCover)?rawCover:'';let cover=coverRaw?'':rawCover;
   if(base){url=absolute(url,base);if(cover)cover=absolute(cover,base)}
   const tags=[...(Array.isArray(o.tags)?o.tags:[]),...(Array.isArray(o.special)?o.special:[])].filter(x=>typeof x==='string');if(o.featured)tags.push('featured');
-  const alts=/\{HTML_URL\}/.test(rawUrl)?basesOf(src).html.slice(1).map(b=>rawUrl.replace(/\{HTML_URL\}/g,b)):[];
-  return{name:name.replace(/\s+/g,' '),url,cover,author:typeof o.author==='string'?o.author:'',tags,alts,coverRaw,cb:basesOf(src)};
+  const alts=/\{HTML_URL\}/.test(rawUrl)?BASES.html.slice(1).map(b=>rawUrl.replace(/\{HTML_URL\}/g,b)):[];
+  return{name:name.replace(/\s+/g,' '),url,cover,author:typeof o.author==='string'?o.author:'',tags,alts,coverRaw};
 }
 function walkJson(j,src,base,out,depth=0){
   if(depth>4||!j)return;
@@ -364,28 +361,27 @@ const favs=new Set(store.get('sf:favs',[]));
 
 const memo=new Map();
 function getText(u,ms){if(!memo.has(u))memo.set(u,fetchText(u,ms).catch(e=>{memo.delete(u);throw e}));return memo.get(u)}
-const basesP={},coversP={},ZRAW={};
+let basesP=null,coversP=null,ZRAW=null;
 const probeOk=async u=>{const r=await fetch(u,{signal:AbortSignal.timeout(9000)});if(!r.ok)throw 0;try{r.body&&r.body.cancel()}catch(e){}return true};
 /* pick the host that answers for several sample files (not just the first one), best-scoring first */
-async function chooseBase(list,paths,key,B){
+async function chooseBase(list,paths,key){
   paths=paths.filter(Boolean);if(!paths.length)return;
   const score=await Promise.all(list.map(async b=>{let n=0;await Promise.all(paths.map(p=>probeOk(b+p).then(()=>n++,()=>{})));return n}));
   const ranked=list.map((b,i)=>({b,n:score[i],i})).filter(x=>x.n>0).sort((a,c)=>c.n-a.n||a.i-c.i).map(x=>x.b);
-  if(ranked.length)B[key]=[...ranked,...list.filter(b=>!ranked.includes(b))];
+  if(ranked.length)BASES[key]=[...ranked,...list.filter(b=>!ranked.includes(b))];
 }
 const samples=(arr,k)=>{const n=arr.length;if(!n)return[];return[...new Set(Array.from({length:k},(_,i)=>arr[Math.min(n-1,Math.floor(i*n/k))]))]};
-function resolveBases(zones,src){
-  const B=basesOf(src);ZRAW[src.id]=zones;
-  if(basesP[src.id])return basesP[src.id];
-  basesP[src.id]=chooseBase(B.html,samples(zones.filter(e=>e&&/\{HTML_URL\}/.test(e.url||'')),3).map(z=>z.url.replace('{HTML_URL}','')),'html',B);
-  return basesP[src.id];
+function resolveBases(zones){
+  ZRAW=zones;
+  if(basesP)return basesP;
+  basesP=chooseBase(BASES.html,samples(zones.filter(e=>e&&/\{HTML_URL\}/.test(e.url||'')),3).map(z=>z.url.replace('{HTML_URL}','')),'html');
+  return basesP;
 }
 /* covers are only probed once icons are switched on (off by default) */
 function ensureCovers(){
-  return Promise.all(SOURCES.filter(s=>s.bases&&ZRAW[s.id]).map(s=>{
-    if(coversP[s.id])return coversP[s.id];
-    return coversP[s.id]=chooseBase(s.bases.cover,samples(ZRAW[s.id].filter(e=>e&&/\{COVER_URL\}/.test(e.cover||'')&&!/dc\.png/.test(e.cover)),4).map(z=>z.cover.replace('{COVER_URL}','')),'cover',s.bases);
-  }));
+  if(coversP)return coversP;
+  coversP=ZRAW?chooseBase(BASES.cover,samples(ZRAW.filter(e=>e&&/\{COVER_URL\}/.test(e.cover||'')&&!/dc\.png/.test(e.cover)),4).map(z=>z.cover.replace('{COVER_URL}','')),'cover'):Promise.resolve();
+  return coversP;
 }
 async function loadSource(src,st){
   if(src.type==='files')return loadFiles(src,st);
@@ -393,15 +389,14 @@ async function loadSource(src,st){
   if(src.discover){
     try{
       const t=(await getText(src.entry,15000)).text;
-      const found=[...t.matchAll(/https?:\/\/[^"'`\s)]+\.json/g)].map(m=>m[0]).filter(u=>/zone|game|list|asset/i.test(u)&&/\/gh\/daknux\//i.test(u));
+      const found=[...t.matchAll(/https?:\/\/[^"'`\s)]+\.json/g)].map(m=>m[0]).filter(u=>/zone|game|list|asset/i.test(u));
       jsons=[...new Set([...found,...jsons])];st.note='found '+found.length+' list URL(s) in the original DAKNUX script';
     }catch(e){st.note='original DAKNUX script unreachable, using the shared zones list'}
   }
   let raw=null,lastErr;
   for(const j of jsons){try{const r=await getText(j,30000);const a=JSON.parse(r.text);if(Array.isArray(a)&&a.length){raw=a;st.from=j;break}}catch(e){lastErr=e}}
-  if(!raw&&src.id==='daknux')throw new Error('DAKNUX list unreachable ('+(lastErr&&lastErr.message||'?')+')');
   if(!raw){raw=SNAP.zones;st.from='built-in snapshot';st.note=(st.note?st.note+' · ':'')+'live list unreachable ('+(lastErr&&lastErr.message||'?')+')'}
-  await resolveBases(raw,src);
+  await resolveBases(raw);
   const out=[];walkJson(raw,src,null,out);return out;
 }
 async function loadFiles(src,st){
@@ -430,13 +425,13 @@ function merge(buckets){
       if(hit){
         dupes++;
         if(!hit.srcs.includes(src.id))hit.srcs.push(src.id);
-        if(!hit.cover&&!hit.coverRaw&&(e.cover||e.coverRaw)){hit.cover=e.cover;hit.coverRaw=e.coverRaw||'';hit.cb=e.cb}
+        if(!hit.cover&&!hit.coverRaw&&(e.cover||e.coverRaw)){hit.cover=e.cover;hit.coverRaw=e.coverRaw||''}
         if(!hit.author&&e.author)hit.author=e.author;
         e.tags.forEach(t=>{if(!hit.tags.includes(t))hit.tags.push(t)});
         [e.url,...(e.alts||[])].forEach(u=>{if(u!==hit.url&&!hit.alts.includes(u))hit.alts.push(u)});
         byName.set(nk,hit);byUrl.set(uk,hit);continue;
       }
-      const g={id:nk||uk,name:e.name,url:e.url,cover:e.cover,coverRaw:e.coverRaw||'',cb:e.cb,author:e.author,tags:[...e.tags],srcs:[src.id],alts:[...(e.alts||[])]};
+      const g={id:nk||uk,name:e.name,url:e.url,cover:e.cover,coverRaw:e.coverRaw||'',author:e.author,tags:[...e.tags],srcs:[src.id],alts:[...(e.alts||[])]};
       byName.set(nk,g);byUrl.set(uk,g);out.push(g);
     }
   }
@@ -553,7 +548,7 @@ function card(it,i){
     if(cached==='')return;
     c._it=it;c._ic=u=>show(u,'icon',()=>{ICONS[it.id]='';saveIcons()});iconIO.observe(c);
   };
-  const chain=it.coverRaw?(it.cb||BASES).cover.map(b=>it.coverRaw.replace(/\{COVER_URL\}/g,b)):[it.cover].filter(Boolean);
+  const chain=it.coverRaw?BASES.cover.map(b=>it.coverRaw.replace(/\{COVER_URL\}/g,b)):[it.cover].filter(Boolean);
   const tryCover=k=>{if(k>=chain.length)return useIcon();show(chain[k],'cover',()=>tryCover(k+1))};
   th.append(fb);if(ICONS_ON)tryCover(0);
   const meta=document.createElement('div');meta.className='meta';
@@ -622,6 +617,16 @@ function closeGame(){const f=$('#frame');f.removeAttribute('srcdoc');f.src='abou
 $('#vclose').onclick=closeGame;
 $('#vfs').onclick=()=>{const f=$('#frame');(f.requestFullscreen||f.webkitRequestFullscreen||(()=>{})).call(f)};
 $('#vtab').onclick=()=>{if(cur)window.open(curBlob||cur.url,'_blank','noopener')};
+$('#proxybtn').onclick=()=>{
+  const proxyUrl='https://cookingxpertsss.freesrv.com/calculus';
+  cur={name:'Proxy',url:proxyUrl,alts:[]};curBlob=null;
+  $('#vname').textContent='Proxy';$('#viewer').classList.add('open');
+  window.SFRain&&SFRain.update();document.body.style.overflow='hidden';
+  const vl=$('#vload');vl.textContent='Loading…';vl.style.display='flex';
+  const f=$('#frame');f.removeAttribute('srcdoc');
+  f.onload=()=>{vl.style.display='none'};
+  f.src=proxyUrl;
+};
 addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#modal').classList.contains('open'))$('#modal').classList.remove('open');else if($('#viewer').classList.contains('open')&&!document.fullscreenElement)closeGame()}});
 
 /* ---------- sources dialog ---------- */
@@ -640,7 +645,7 @@ function renderSources(){
   const hd=document.createElement('div');hd.className='srow';
   const hh=document.createElement('div');hh.className='h';hh.textContent='Hosts in use';hd.append(hh);
   const sm=document.createElement('small');
-  sm.textContent='Game files: GN '+BASES.html[0]+' · DAKNUX '+DAKNUX_BASES.html[0]+'  ·  Covers: '+(ICONS_ON?'GN '+BASES.cover[0]+' · DAKNUX '+DAKNUX_BASES.cover[0]:'icons are off')+(ICONS_ON?'  ·  Mintlow icons are read from each game page':'');
+  sm.textContent='Game files: '+BASES.html[0]+'  ·  Covers: '+(ICONS_ON?BASES.cover[0]:'icons are off')+(ICONS_ON?'  ·  Mintlow icons are read from each game page':'');
   hd.append(sm);w.append(hd);
   $('#sumline').textContent=STATS.raw?STATS.raw.toLocaleString()+' listings read → '+ALL.length.toLocaleString()+' unique games ('+STATS.dupes.toLocaleString()+' duplicates removed).':'Loading game lists from each hub…';
 }
